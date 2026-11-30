@@ -11,7 +11,8 @@ import { nextApplicationReference } from "@/lib/actions/college/_shared";
 import { applyPage, genderValues } from "@/lib/content/apply";
 import { assignCampus } from "@/lib/dal/public";
 import { checkGrade, gradeLabel, meetsMinimum } from "@/lib/admissions/grade";
-import { issueApprovedLetter } from "@/lib/admissions/issue";
+import { issueApprovedLetter, letterForDownload } from "@/lib/admissions/issue";
+import { admissionLetterFileName, buildAdmissionLetterPdf } from "@/lib/admissions/pdf";
 import { applyGrade } from "@/lib/content/apply";
 import { recordAudit } from "@/lib/academics/audit";
 import { sendAdmissionLetterEmail } from "@/lib/delivery/email";
@@ -171,23 +172,48 @@ export async function POST(request: NextRequest) {
       return letter;
     });
 
-    // Delivery is best effort after the commit: a mail or WhatsApp outage must not lose
-    // an application or its issued letter.
+    // Build the same PDF the public download route serves. Delivery is best effort:
+    // a rendering, mail or WhatsApp failure must not lose an application or its letter.
+    const letter = await letterForDownload(issued.reference, issued.downloadToken);
+    const pdfInput = letter ? {
+      reference: letter.reference,
+      printedName: letter.printedName,
+      programName: letter.program.name,
+      programCode: letter.program.code,
+      campusName: letter.application.campus.name,
+      issuedAt: letter.issuedAt,
+      expiresAt: letter.expiresAt,
+      requirements: letter.requirements,
+      verifyToken: letter.verifyToken,
+      programId: letter.application.programId,
+      feeStructureUrl: letter.feeStructureUrl,
+      bursaryFormUrl: letter.bursaryFormUrl,
+    } : null;
+    const fileName = admissionLetterFileName(issued.reference);
+    const pdf = pdfInput ? await buildAdmissionLetterPdf(pdfInput).catch((error) => {
+      console.error("[applications] letter PDF could not be rendered", error);
+      return null;
+    }) : null;
+
     const [emailResult, whatsappResult] = await Promise.allSettled([
       sendAdmissionLetterEmail({
         to: email,
         fullName,
         reference: issued.reference,
-        programName: minimum.name,
-        campusName: campus.name,
+        programName: letter?.program.name ?? minimum.name,
+        campusName: letter?.application.campus.name ?? campus.name,
         token: issued.downloadToken,
         expiresAt: issued.expiresAt,
+        pdf,
+        fileName,
       }),
       sendAdmissionLetterWhatsApp({
         phone,
         fullName,
         reference: issued.reference,
         token: issued.downloadToken,
+        pdf,
+        fileName,
       }),
     ]);
     const emailDelivery = emailResult.status === "fulfilled" ? emailResult.value : { ok: false, reason: "delivery failed" };
@@ -208,6 +234,7 @@ export async function POST(request: NextRequest) {
       entityId: issued.applicationId,
       detail: {
         reference: issued.reference,
+        pdfGenerated: Boolean(pdf),
         emailSent: emailDelivery.ok,
         whatsappSent: whatsappDelivery.ok,
       },

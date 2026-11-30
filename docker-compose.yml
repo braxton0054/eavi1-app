@@ -110,8 +110,7 @@ services:
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
       # Application-letter delivery. Both are best effort after the letter is committed.
-      RESEND_API_KEY: ${RESEND_API_KEY:-}
-      RESEND_FROM_EMAIL: ${RESEND_FROM_EMAIL:-}
+      # Email uses the MAIL_* SMTP app-password settings above; no separate email API key.
       OPENWA_API_URL: http://openwa:2785
       OPENWA_API_KEY: ${OPENWA_API_KEY:-}
       OPENWA_SESSION_NAME: ${OPENWA_SESSION_NAME:-eavi-admissions}

@@ -31,9 +31,9 @@ So shipping is: **push to `main` → CI → deploy.** Nothing to run by hand.
 A valid public application is approved, issued an acknowledgement letter, and delivered
 without an office click:
 
-1. `RESEND_API_KEY` and `RESEND_FROM_EMAIL` send the private download link by email when
-   configured; otherwise the existing `MAIL_*` SMTP settings send the same letter.
-2. The embedded `openwa` service sends the same link to the applicant's phone.
+1. The existing `MAIL_*` SMTP app-password settings email the admission-letter PDF and
+   its private download link.
+2. The embedded `openwa` service sends the same PDF and link to the applicant's phone.
 3. A super admin opens **Administration → WhatsApp setup** and scans the QR once with
    WhatsApp → Settings → Linked devices → Link a device. The QR refreshes itself until
    the session is `ready`.
@@ -41,7 +41,9 @@ without an office click:
 OpenWA is part of this Compose stack, not a separate project on the VPS. It listens on
 container port `2785`, publishes on host port `OPENWA_PORT` (default `2787`), and runs with
 its own dashboard disabled (`SERVE_DASHBOARD=false`). Its state lives in the `openwa-data`
-volume. Set `OPENWA_API_KEY` to the same long random value in both the portal and gateway;
+volume. EAVI stores the session id, name, status and linked phone in the `whatsapp_sessions`
+database table, so the paired session is recoverable even if the gateway's name is lost.
+Set `OPENWA_API_KEY` to the same long random value in both the portal and gateway;
 without it the service cannot start. Use a different `OPENWA_PORT` from any other OpenWA
 instance already on the server.
 

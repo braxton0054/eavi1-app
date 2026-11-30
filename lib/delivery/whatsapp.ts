@@ -8,6 +8,7 @@
  */
 
 import { site } from "@/lib/content/home";
+import { prisma } from "@/lib/prisma";
 
 type OpenWaSession = {
   id: string;
@@ -69,29 +70,73 @@ function asSessions(value: unknown): OpenWaSession[] {
   return [];
 }
 
+async function saveSessionState(
+  sessionId: string,
+  sessionNameValue: string,
+  status: string,
+  phone: string | null,
+) {
+  await prisma.whatsAppSession.upsert({
+    where: { id: "primary" },
+    create: {
+      id: "primary",
+      sessionId,
+      sessionName: sessionNameValue,
+      phone,
+      status,
+      linkedAt: status === "ready" ? new Date() : null,
+    },
+    update: {
+      sessionId,
+      sessionName: sessionNameValue,
+      phone,
+      status,
+      linkedAt: status === "ready" ? new Date() : undefined,
+    },
+  });
+}
+
 async function findOrCreateSession(): Promise<OpenWaSession> {
   const name = sessionName();
+
+  // The EAVI row is authoritative for which gateway session belongs to this portal.
+  const stored = await prisma.whatsAppSession.findUnique({ where: { id: "primary" } });
+  if (stored?.sessionId) {
+    try {
+      const session = await request<OpenWaSession>(
+        `/api/sessions/${encodeURIComponent(stored.sessionId)}`,
+      );
+      await saveSessionState(session.id, session.name || name, session.status, session.phone ?? null);
+      return session;
+    } catch {
+      // A lost gateway volume or a deleted session is recovered by name below.
+    }
+  }
+
   const listed = await request<unknown>("/api/sessions");
   const existing = asSessions(listed).find((row) => row.name === name);
-  if (existing) return existing;
-  try {
-    return await request<OpenWaSession>("/api/sessions", {
-      method: "POST",
-      body: JSON.stringify({ name }),
-    });
-  } catch (cause) {
-    // Two admins opening the screen together can both create. The loser reads the winner.
-    if (cause instanceof Error && cause.message.includes("409")) {
-      const again = asSessions(await request<unknown>("/api/sessions"));
-      const found = again.find((row) => row.name === name);
-      if (found) return found;
+  let session = existing;
+  if (!session) {
+    try {
+      session = await request<OpenWaSession>("/api/sessions", {
+        method: "POST",
+        body: JSON.stringify({ name }),
+      });
+    } catch (cause) {
+      // Two admins opening the screen together can both create. The loser reads the winner.
+      if (cause instanceof Error && cause.message.includes("409")) {
+        const again = asSessions(await request<unknown>("/api/sessions"));
+        session = again.find((row) => row.name === name);
+      }
+      if (!session) throw cause;
     }
-    throw cause;
   }
+  await saveSessionState(session.id, session.name || name, session.status, session.phone ?? null);
+  return session;
 }
 
 /** Status and, when needed, a fresh QR data URL for the super-admin pairing screen. */
-export async function whatsappPairingState(): Promise<PairingState> {
+async function readPairingState(): Promise<PairingState> {
   if (!whatsappConfigured()) {
     return {
       configured: false,
@@ -176,6 +221,15 @@ export async function whatsappPairingState(): Promise<PairingState> {
   }
 }
 
+export async function whatsappPairingState(): Promise<PairingState> {
+  const state = await readPairingState();
+  if (state.sessionId) {
+    await saveSessionState(state.sessionId, state.sessionName, state.status, state.phone)
+      .catch((cause) => console.error("[whatsapp] session state could not be saved", cause));
+  }
+  return state;
+}
+
 /** Unlink the current phone from this EAVI session and return it to QR pairing. */
 export async function relinkWhatsappSession(): Promise<PairingState> {
   if (!whatsappConfigured()) {
@@ -213,6 +267,8 @@ export async function sendAdmissionLetterWhatsApp(input: {
   fullName: string;
   reference: string;
   token: string;
+  pdf: Uint8Array | null;
+  fileName?: string;
 }): Promise<LetterDelivery> {
   if (!whatsappConfigured()) {
     return { ok: false, skipped: true, reason: "OpenWA is not configured." };
@@ -233,10 +289,28 @@ export async function sendAdmissionLetterWhatsApp(input: {
       "This confirms we received your application. It is not an offer of a place.",
       site.name,
     ].join("\n");
-    const result = await request<{ messageId?: string }>(
-      `/api/sessions/${encodeURIComponent(state.sessionId)}/messages/send-text`,
-      { method: "POST", body: JSON.stringify({ chatId: `${digits}@c.us`, text }) },
-    );
+    const idempotencyKey = `eavi-letter-${input.reference}-${input.pdf ? "pdf" : "link"}`.slice(0, 255);
+    const headers = { "Idempotency-Key": idempotencyKey };
+    const result = input.pdf
+      ? await request<{ messageId?: string }>(
+          `/api/sessions/${encodeURIComponent(state.sessionId)}/messages/send-document`,
+          {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+              chatId: `${digits}@c.us`,
+              base64: Buffer.from(input.pdf).toString("base64"),
+              mimetype: "application/pdf",
+              filename: input.fileName ?? `Admission-Letter-${input.reference}.pdf`,
+              caption: text.slice(0, 1024),
+            }),
+          },
+          60_000,
+        )
+      : await request<{ messageId?: string }>(
+          `/api/sessions/${encodeURIComponent(state.sessionId)}/messages/send-text`,
+          { method: "POST", headers, body: JSON.stringify({ chatId: `${digits}@c.us`, text }) },
+        );
     return { ok: true, messageId: result.messageId };
   } catch (cause) {
     return { ok: false, reason: cause instanceof Error ? cause.message : String(cause) };

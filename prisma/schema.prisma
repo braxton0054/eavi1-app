@@ -1611,6 +1611,21 @@ model NotificationPreference {
   @@map("notification_preferences")
 }
 
+/// The one WhatsApp pairing used for application-letter delivery. The gateway keeps its
+/// own credentials, but EAVI keeps the session id so a restart or a lost name can be recovered.
+model WhatsAppSession {
+  id          String   @id
+  sessionId   String
+  sessionName String   @unique
+  phone       String?
+  status      String
+  linkedAt    DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
+
+  @@map("whatsapp_sessions")
+}
+
 /// A saved document: the data snapshot, its rendered SVG/PDF and the hash of the source.
 /// One row per document (kind + scope), so a document is loaded, never rebuilt on view.
 /// A source change only marks it STALE; a worker re-renders it in the background.
