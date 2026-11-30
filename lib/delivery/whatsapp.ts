@@ -105,14 +105,16 @@ export async function whatsappPairingState(): Promise<PairingState> {
   }
   try {
     const session = await findOrCreateSession();
-    if (session.status !== "ready" && ["created", "disconnected", "failed"].includes(session.status)) {
+    let status = session.status;
+    if (status !== "ready" && ["created", "disconnected", "failed"].includes(status)) {
       try {
         await request(`/api/sessions/${encodeURIComponent(session.id)}/start`, { method: "POST" });
+        status = "initializing";
       } catch {
         // Starting an already-started session answers 400; the QR read below is authoritative.
       }
     }
-    if (session.status === "ready") {
+    if (status === "ready") {
       return {
         configured: true,
         sessionId: session.id,
@@ -131,20 +133,34 @@ export async function whatsappPairingState(): Promise<PairingState> {
         configured: true,
         sessionId: session.id,
         sessionName: session.name,
-        status: qr.status ?? session.status,
+        status: qr.status ?? status,
         phone: session.phone ?? null,
         qrCode: qr.qrCode ?? null,
         reason: qr.qrCode ? null : "Waiting for WhatsApp to generate a QR code.",
       };
     } catch (cause) {
+      const detail = cause instanceof Error ? cause.message : String(cause);
+      // OpenWA answers 400 while Chromium is still loading WhatsApp Web. That is a normal
+      // startup state, not a failure: the screen keeps polling until the QR is available.
+      if (detail.includes("QR code is not ready yet")) {
+        return {
+          configured: true,
+          sessionId: session.id,
+          sessionName: session.name,
+          status: status === "created" ? "initializing" : status,
+          phone: session.phone ?? null,
+          qrCode: null,
+          reason: "WhatsApp is still starting. The QR code will appear here automatically.",
+        };
+      }
       return {
         configured: true,
         sessionId: session.id,
         sessionName: session.name,
-        status: session.status,
+        status,
         phone: session.phone ?? null,
         qrCode: null,
-        reason: cause instanceof Error ? cause.message : String(cause),
+        reason: detail,
       };
     }
   } catch (cause) {

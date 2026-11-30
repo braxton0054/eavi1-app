@@ -2,13 +2,14 @@
 
 import Image from "next/image";
 import { useCallback, useEffect, useState } from "react";
-import { AlertCircleIcon, CheckCircle2Icon, RefreshCwIcon } from "lucide-react";
+import { AlertCircleIcon, CheckCircle2Icon, Loader2Icon, RefreshCwIcon } from "lucide-react";
 
 import { StatusChip, type ChipTone } from "@/components/dashboard/status-chip";
 import type { PairingState } from "@/lib/delivery/whatsapp";
 
 const statusLabels: Record<string, string> = {
   ready: "Linked and sending",
+  created: "Preparing the link",
   qr_ready: "Ready to scan",
   initializing: "Starting WhatsApp",
   authenticating: "Completing the link",
@@ -21,6 +22,7 @@ const statusLabels: Record<string, string> = {
 
 const statusTones: Record<string, ChipTone> = {
   ready: "success",
+  created: "info",
   qr_ready: "warning",
   initializing: "info",
   authenticating: "info",
@@ -109,7 +111,10 @@ export function WhatsAppPairing({ initial }: { initial: PairingState }) {
       ) : null}
 
       {state.reason && !state.configured ? null : state.reason ? (
-        <p className="text-sm text-eavi-muted-text">{state.reason}</p>
+        <p className="flex items-center gap-2 text-sm text-eavi-muted-text">
+          {!ready ? <Loader2Icon aria-hidden className="size-4 animate-spin" /> : null}
+          {state.reason}
+        </p>
       ) : null}
 
       <button

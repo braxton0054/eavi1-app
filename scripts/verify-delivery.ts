@@ -5,7 +5,7 @@
 
 import nodemailer from "nodemailer";
 
-import { sendAdmissionLetterWhatsApp } from "../lib/delivery/whatsapp";
+import { sendAdmissionLetterWhatsApp, whatsappPairingState } from "../lib/delivery/whatsapp";
 
 let failures = 0;
 const check = (label: string, ok: boolean, detail?: string) => {
@@ -115,6 +115,21 @@ async function main() {
   check("the WhatsApp chat id is the applicant number", sendBody.chatId === "254700000000@c.us");
   check("the WhatsApp message carries the private link", String(sendBody.text).includes("private-token"));
   check("the gateway call is authenticated", (sendCall?.init.headers as Record<string, string>)["X-API-Key"] === "owa_test_key");
+
+  fetchCalls.length = 0;
+  stubFetch((call) => {
+    if (call.url.endsWith("/api/sessions")) {
+      return new Response(JSON.stringify([{ id: "session-1", name: "eavi-admissions", status: "initializing" }]), { status: 200 });
+    }
+    return new Response(JSON.stringify({ message: "QR code is not ready yet. Please wait...", error: "Bad Request", statusCode: 400 }), { status: 400 });
+  });
+  const waiting = await whatsappPairingState();
+  check(
+    "a QR-not-ready response is shown as waiting, not as an error",
+    waiting.status === "initializing" && waiting.qrCode === null &&
+      Boolean(waiting.reason?.includes("still starting")) && !waiting.reason?.includes("OpenWA answered"),
+    waiting.reason ?? undefined,
+  );
 
   console.log(failures === 0 ? "\nAll delivery checks passed." : `\n${failures} check(s) failed.`);
   if (failures > 0) process.exitCode = 1;
