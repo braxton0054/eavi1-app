@@ -41,7 +41,7 @@ export function whatsappConfigured() {
   return Boolean(process.env.OPENWA_API_KEY?.trim());
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function request<T>(path: string, init: RequestInit = {}, timeoutMs = 15_000): Promise<T> {
   const key = process.env.OPENWA_API_KEY?.trim();
   if (!key) throw new Error("OpenWA is not configured.");
   const response = await fetch(`${apiUrl()}${path}`, {
@@ -51,7 +51,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       ...(init.body ? { "Content-Type": "application/json" } : {}),
       ...init.headers,
     },
-    signal: AbortSignal.timeout(15_000),
+    signal: AbortSignal.timeout(timeoutMs),
     cache: "no-store",
   });
   if (!response.ok) {
@@ -163,6 +163,38 @@ export async function whatsappPairingState(): Promise<PairingState> {
         reason: detail,
       };
     }
+  } catch (cause) {
+    return {
+      configured: true,
+      sessionId: null,
+      sessionName: sessionName(),
+      status: "unavailable",
+      phone: null,
+      qrCode: null,
+      reason: cause instanceof Error ? cause.message : String(cause),
+    };
+  }
+}
+
+/** Unlink the current phone from this EAVI session and return it to QR pairing. */
+export async function relinkWhatsappSession(): Promise<PairingState> {
+  if (!whatsappConfigured()) {
+    return {
+      configured: false,
+      sessionId: null,
+      sessionName: sessionName(),
+      status: "unconfigured",
+      phone: null,
+      qrCode: null,
+      reason: "OPENWA_API_KEY is not set.",
+    };
+  }
+  try {
+    const session = await findOrCreateSession();
+    if (session.status !== "ready") return whatsappPairingState();
+    await request(`/api/sessions/${encodeURIComponent(session.id)}/logout`, { method: "POST" }, 60_000);
+    const state = await whatsappPairingState();
+    return { ...state, reason: state.qrCode ? "Old number disconnected. Scan this new QR." : state.reason };
   } catch (cause) {
     return {
       configured: true,

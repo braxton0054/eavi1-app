@@ -37,6 +37,24 @@ export function WhatsAppPairing({ initial }: { initial: PairingState }) {
   const [state, setState] = useState(initial);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [confirmRelink, setConfirmRelink] = useState(false);
+  const [relinking, setRelinking] = useState(false);
+  const [relinkError, setRelinkError] = useState<string | null>(null);
+
+  const relink = useCallback(async () => {
+    setRelinking(true);
+    setRelinkError(null);
+    try {
+      const response = await fetch("/api/admin/whatsapp/relink", { method: "POST" });
+      if (!response.ok) throw new Error("The link could not be removed.");
+      setState((await response.json()) as PairingState);
+      setConfirmRelink(false);
+    } catch {
+      setRelinkError("The number could not be disconnected. Try again.");
+    } finally {
+      setRelinking(false);
+    }
+  }, []);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -100,6 +118,51 @@ export function WhatsAppPairing({ initial }: { initial: PairingState }) {
         </p>
       ) : null}
 
+      {ready && !confirmRelink ? (
+        <button
+          type="button"
+          onClick={() => { setRelinkError(null); setConfirmRelink(true); }}
+          className="inline-flex min-h-11 items-center rounded-lg border border-eavi-destructive px-4 text-sm font-medium text-eavi-destructive transition-colors hover:bg-eavi-danger-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-eavi-destructive active:translate-y-px"
+        >
+          Disconnect and link another number
+        </button>
+      ) : null}
+
+      {ready && confirmRelink ? (
+        <div className="space-y-3 rounded-lg border border-eavi-destructive bg-eavi-danger-soft p-3">
+          <p className="text-sm text-eavi-destructive">
+            This unlinks {state.phone ?? "the current phone"} from EAVI. You will need to scan a new
+            QR code with the phone you want to use.
+          </p>
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={() => void relink()}
+              disabled={relinking}
+              aria-busy={relinking}
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-eavi-destructive px-4 text-sm font-medium text-eavi-card transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-eavi-destructive active:translate-y-px disabled:cursor-wait disabled:opacity-60"
+            >
+              {relinking ? <Loader2Icon aria-hidden className="size-4 animate-spin" /> : null}
+              {relinking ? "Disconnecting" : "Disconnect this number"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmRelink(false)}
+              disabled={relinking}
+              className="inline-flex min-h-11 items-center rounded-lg border border-eavi-border bg-eavi-card px-4 text-sm font-medium text-eavi-text transition-colors hover:bg-eavi-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-eavi-primary-text active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              Keep this number
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {relinkError ? (
+        <p role="alert" className="rounded-lg bg-eavi-danger-soft p-3 text-sm text-eavi-destructive">
+          {relinkError}
+        </p>
+      ) : null}
+
       {!state.configured ? (
         <p className="flex items-start gap-2 rounded-lg bg-eavi-warn-soft p-3 text-sm text-eavi-warn-text">
           <AlertCircleIcon aria-hidden className="mt-0.5 size-5 shrink-0" />
@@ -123,7 +186,7 @@ export function WhatsAppPairing({ initial }: { initial: PairingState }) {
       <button
         type="button"
         onClick={() => void refresh()}
-        disabled={loading}
+        disabled={loading || relinking}
         aria-busy={loading}
         className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-eavi-fill px-4 text-sm font-medium text-eavi-on-fill transition-colors hover:bg-eavi-fill-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-eavi-primary-text active:translate-y-px disabled:cursor-wait disabled:opacity-60"
       >

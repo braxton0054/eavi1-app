@@ -5,7 +5,11 @@
 
 import nodemailer from "nodemailer";
 
-import { sendAdmissionLetterWhatsApp, whatsappPairingState } from "../lib/delivery/whatsapp";
+import {
+  relinkWhatsappSession,
+  sendAdmissionLetterWhatsApp,
+  whatsappPairingState,
+} from "../lib/delivery/whatsapp";
 
 let failures = 0;
 const check = (label: string, ok: boolean, detail?: string) => {
@@ -129,6 +133,34 @@ async function main() {
     waiting.status === "initializing" && waiting.qrCode === null &&
       Boolean(waiting.reason?.includes("still starting")) && !waiting.reason?.includes("OpenWA answered"),
     waiting.reason ?? undefined,
+  );
+
+  fetchCalls.length = 0;
+  let sessionReads = 0;
+  stubFetch((call) => {
+    if (call.url.endsWith("/api/sessions")) {
+      sessionReads += 1;
+      return new Response(JSON.stringify([{
+        id: "session-1",
+        name: "eavi-admissions",
+        status: sessionReads === 1 ? "ready" : "disconnected",
+        phone: sessionReads === 1 ? "254700000000" : null,
+      }]), { status: 200 });
+    }
+    if (call.url.endsWith("/logout")) return new Response("{}", { status: 200 });
+    if (call.url.endsWith("/start")) return new Response("{}", { status: 200 });
+    if (call.url.endsWith("/qr")) {
+      return new Response(JSON.stringify({ qrCode: "data:image/png;base64,new", status: "qr_ready" }), { status: 200 });
+    }
+    return new Response("{}", { status: 200 });
+  });
+  const relinked = await relinkWhatsappSession();
+  check(
+    "relinking unlinks the current phone and returns a new QR",
+    relinked.qrCode === "data:image/png;base64,new" &&
+      fetchCalls.some((call) => call.url.endsWith("/logout")) &&
+      Boolean(relinked.reason?.includes("Old number disconnected")),
+    relinked.reason ?? undefined,
   );
 
   console.log(failures === 0 ? "\nAll delivery checks passed." : `\n${failures} check(s) failed.`);
