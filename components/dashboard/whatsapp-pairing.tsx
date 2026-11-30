@@ -53,10 +53,11 @@ export function WhatsAppPairing({ initial }: { initial: PairingState }) {
   }, []);
 
   useEffect(() => {
-    if (state.status === "ready") return;
+    // Stop polling once a QR is on screen: a code that changes every few seconds cannot be scanned.
+    if (state.status === "ready" || state.qrCode) return;
     const timer = window.setInterval(() => void refresh(), 5000);
     return () => window.clearInterval(timer);
-  }, [refresh, state.status]);
+  }, [refresh, state.status, state.qrCode]);
 
   const ready = state.status === "ready";
 
@@ -72,8 +73,10 @@ export function WhatsAppPairing({ initial }: { initial: PairingState }) {
       </div>
 
       <p aria-live="polite" className="text-sm text-eavi-muted-text">
-        Session <span className="font-medium text-eavi-text">{state.sessionName}</span>. The code changes
-        every few seconds. Keep this screen open while you scan it with WhatsApp.
+        Session <span className="font-medium text-eavi-text">{state.sessionName}</span>.{" "}
+        {state.qrCode
+          ? "Scan this code now. It stays on screen until you ask for another one."
+          : "Waiting for WhatsApp to prepare a code. This page refreshes automatically."}
       </p>
 
       {state.qrCode ? (
@@ -125,7 +128,7 @@ export function WhatsAppPairing({ initial }: { initial: PairingState }) {
         className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-eavi-fill px-4 text-sm font-medium text-eavi-on-fill transition-colors hover:bg-eavi-fill-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-eavi-primary-text active:translate-y-px disabled:cursor-wait disabled:opacity-60"
       >
         <RefreshCwIcon aria-hidden className={loading ? "size-4 animate-spin" : "size-4"} />
-        {loading ? "Checking the gateway" : "Refresh pairing code"}
+        {loading ? "Checking the gateway" : state.qrCode ? "Get a new code" : "Check again"}
       </button>
 
       <p className="text-xs text-eavi-muted-text">
